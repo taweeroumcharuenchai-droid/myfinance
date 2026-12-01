@@ -99,7 +99,14 @@
 
   <div class="field" id="grp-category">
     <label>หมวดหมู่</label>
-    <select id="f-category"></select>
+    <select id="f-category" onchange="syncNotIncomeDefault()"></select>
+  </div>
+
+  <div class="field" id="grp-not-income" style="display:none">
+    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:400">
+      <input type="checkbox" id="f-not-income" style="width:auto;margin:0" />
+      <span>ไม่นับเป็นรายได้จริง (เงินโอน/คืนเงิน) — ยังบันทึกในบัญชี แต่ไม่รวมในสถิติรายได้</span>
+    </label>
   </div>
 
   <div class="field" id="grp-income-type" style="display:none">
@@ -228,6 +235,20 @@
     <div class="card-title">🧾 ประมาณการภาษี (Tax Estimate)</div>
     <p class="help-text" style="margin-bottom:10px;font-size:12px">สรุปรายได้แยกประเภท 40(1)/40(2)/40(6) + หักค่าใช้จ่ายอัตโนมัติ · เป็นการ<b>ประมาณการเพื่อวางแผน</b> ต้องตรวจกับสรรพากร/นักบัญชีก่อนยื่นจริง</p>
     <div id="tax-income-summary"></div>
+  </div>
+
+  <!-- ===== INSURANCE NEEDS SECTION ===== -->
+  <div class="card" style="border:1px solid var(--accent);margin-top:6px">
+    <div class="card-title">🛡️ ทุนประกันชีวิตที่ควรมี (Needs-based)</div>
+    <p class="help-text" style="margin-bottom:10px;font-size:12px">ประเมินทุนประกันชีวิตที่เหมาะสม = ภาระที่ต้องชดเชย − สินทรัพย์ที่ครอบครัวมีอยู่ · เป็นการ<b>ประมาณการเพื่อวางแผน</b></p>
+    <div id="ins-auto"></div>
+    <div class="field"><label>ค่าเลี้ยงดูครอบครัว/ปี (บาท)</label><input type="number" id="ins-famyr" oninput="renderInsurance()" placeholder="0" /></div>
+    <div class="field"><label>จำนวนปีที่ต้องเลี้ยงดู</label><input type="number" id="ins-famyears" oninput="renderInsurance()" placeholder="0" /></div>
+    <div class="field"><label>ทุนการศึกษาบุตร (บาท)</label><input type="number" id="ins-edu" oninput="renderInsurance()" placeholder="0" /></div>
+    <div class="field"><label>มรดก / ค่าตอบแทนบุพการี (บาท)</label><input type="number" id="ins-legacy" oninput="renderInsurance()" placeholder="0" /></div>
+    <div class="field"><label>ค่าใช้จ่ายวาระสุดท้าย (บาท)</label><input type="number" id="ins-final" oninput="renderInsurance()" placeholder="100000" /></div>
+    <div class="field"><label>ทุนประกันชีวิตที่มีอยู่แล้ว (บาท)</label><input type="number" id="ins-existing" oninput="renderInsurance()" placeholder="0" /></div>
+    <div id="ins-result"></div>
   </div>
 </div>
 

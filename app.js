@@ -138,7 +138,24 @@ function txType(t){
 }
 // for analysis: invest_card and debt should NOT count as normal expense/income
 function isRealExpense(t){ const ty=txType(t); return ty==='expense' && t.a<0; }
-function isRealIncome(t){ const ty=txType(t); return ty==='income' && t.a>0; }
+// Categories whose entries are NOT real income by default (money transfers in,
+// reimbursements, refunds dumped here). Per-tx t.notIncome overrides: true=exclude,
+// false=force include, undefined=use this category default.
+const NONINCOME_DEFAULT = ['Other Income'];
+function countsAsIncome(t){
+  if(txType(t)!=='income' || !(t.a>0)) return false;
+  if(t.notIncome===true) return false;
+  if(t.notIncome===false) return true;
+  return !NONINCOME_DEFAULT.includes(t.c);   // undefined -> category default
+}
+function isRealIncome(t){ return countsAsIncome(t); }
+// default the "not income" checkbox based on the selected category
+function syncNotIncomeDefault(){
+  if(typeof curType!=='undefined' && curType!=='income') return;
+  const cat=document.getElementById('f-category')?.value;
+  const ni=document.getElementById('f-not-income');
+  if(ni) ni.checked = NONINCOME_DEFAULT.includes(cat);
+}
 
 // ============ FORMAT ============
 const fmt = n => '฿' + Math.round(n).toLocaleString('th-TH');
@@ -308,7 +325,7 @@ function getPeriodTotals(yr, mo){
     if(t.d.slice(0,4)!==yr) return;
     if(mo!=='all' && new Date(t.d).getMonth()!=mo) return;
     const ty=txType(t);
-    if(ty==='income' && t.a>0) income+=t.a;
+    if(countsAsIncome(t)) income+=t.a;
     else if(ty==='expense' && t.a<0) expense+=Math.abs(t.a);
   });
   return { income, expense, net: income-expense };
@@ -323,7 +340,7 @@ function goTab(page){
   window.scrollTo(0,0);
   if(page==='home'){ renderDashboard(); renderHealth(); renderFIRE(); }
   if(page==='list') renderList();
-  if(page==='analysis') renderAnalysis();
+  if(page==='analysis'){ renderAnalysis(); renderInsurance(); }
   if(page==='port') renderPort();
   if(page==='loan') renderLoan();
   if(page==='health'){ renderHealth(); renderValidation(); }
@@ -374,11 +391,13 @@ function setType(type){
   document.getElementById('grp-amount').style.display = (type==='invest'||type==='debt') ? 'none' : 'block';
   document.getElementById('grp-category').style.display = (type==='expense'||type==='income') ? 'block' : 'none';
   document.getElementById('grp-income-type').style.display = (type==='income') ? 'block' : 'none';
+  { const g=document.getElementById('grp-not-income'); if(g) g.style.display = (type==='income') ? 'block' : 'none'; }
   document.getElementById('grp-wallet').style.display = (type==='expense'||type==='income') ? 'block' : 'none';
   document.getElementById('grp-transfer').style.display = (type==='transfer') ? 'block' : 'none';
   document.getElementById('grp-invest').style.display = (type==='invest') ? 'block' : 'none';
   document.getElementById('grp-debt').style.display = (type==='debt') ? 'block' : 'none';
   if(type==='expense'||type==='income') fillCategories();
+  if(type==='income') syncNotIncomeDefault();
   if(type==='debt'){ fillDebtTargets(); updateDebtForm(); }
 }
 
@@ -561,6 +580,8 @@ function saveTx(){
   if(curType==='income'){
     const it = document.getElementById('f-income-type')?.value;
     if(it) rec.incType = it;
+    // explicit "don't count as income" flag (transfers in / reimbursements / refunds)
+    rec.notIncome = !!document.getElementById('f-not-income')?.checked;
   }
   // VALIDATION GATE: block malformed records
   const _v = validateTx(rec);
@@ -688,6 +709,8 @@ function editTx(i){
   // restore income type for income transactions
   const itEl=document.getElementById('f-income-type');
   if(itEl) itEl.value = (ty==='income' && t.incType) ? t.incType : '';
+  const niEl=document.getElementById('f-not-income');
+  if(niEl) niEl.checked = (ty==='income') ? !countsAsIncome(t) : false;
   document.getElementById('edit-index').value=i;
   document.getElementById('cancel-edit-btn').style.display='block';
   toast('กำลังแก้ไข — บันทึกเพื่อยืนยัน');
@@ -713,7 +736,7 @@ function renderAnalysis(){
   const expCats={},incCats={};
   for(const t of data){
     const ty=txType(t);
-    if(ty==='income'){incCats[t.c]=(incCats[t.c]||0)+t.a;}
+    if(countsAsIncome(t)){incCats[t.c]=(incCats[t.c]||0)+t.a;}
     else if(ty==='expense'){expCats[t.c]=(expCats[t.c]||0)+Math.abs(t.a);}
   }
   // totals from SHARED NUMBERS (single source of truth)
@@ -740,7 +763,7 @@ function computeTaxIncome(yr){
   let s1=0, s2=0, s6=0, untagged=0;
   txData.forEach(t=>{
     if(t.d.slice(0,4)!==yr) return;
-    if(txType(t)!=='income' || t.a<=0) return;
+    if(!countsAsIncome(t)) return;
     const it=t.incType;
     if(it==='40(1)') s1+=t.a;
     else if(it==='40(2)') s2+=t.a;
@@ -934,7 +957,7 @@ function renderTrend(yr){
   const inc=Array(12).fill(0),exp=Array(12).fill(0);
   txData.filter(t=>t.d.slice(0,4)===yr).forEach(t=>{
     const m=new Date(t.d).getMonth(),ty=txType(t);
-    if(ty==='income')inc[m]+=t.a; else if(ty==='expense')exp[m]+=Math.abs(t.a);
+    if(countsAsIncome(t))inc[m]+=t.a; else if(ty==='expense')exp[m]+=Math.abs(t.a);
   });
   if(trendChart)trendChart.destroy();
   trendChart=new Chart(document.getElementById('trendChart'),{type:'bar',
@@ -1774,6 +1797,53 @@ function renderFIRE(){
   }
 }
 
+// ===== Insurance needs (sum assured) — needs-based, per-device inputs =====
+const LS_INS='myfinance_insurance_v1';
+function loadInsuranceInputs(){
+  let s={}; try{ s=JSON.parse(localStorage.getItem(LS_INS)||'{}'); }catch(e){}
+  const map={famyr:'ins-famyr',famyears:'ins-famyears',edu:'ins-edu',legacy:'ins-legacy',final:'ins-final',existing:'ins-existing'};
+  Object.keys(map).forEach(k=>{ const el=document.getElementById(map[k]); if(el && s[k]!==undefined && s[k]!=='') el.value=s[k]; });
+}
+function saveInsuranceInputs(){
+  const g=id=>{ const el=document.getElementById(id); return el?el.value:''; };
+  const s={famyr:g('ins-famyr'),famyears:g('ins-famyears'),edu:g('ins-edu'),legacy:g('ins-legacy'),final:g('ins-final'),existing:g('ins-existing')};
+  try{ localStorage.setItem(LS_INS, JSON.stringify(s)); }catch(e){}
+}
+function renderInsurance(){
+  const auto=document.getElementById('ins-auto'); if(!auto) return;
+  saveInsuranceInputs();
+  const num=id=>{ const el=document.getElementById(id); return el?(parseFloat(el.value)||0):0; };
+  // auto pieces
+  const debt=(typeof getHouseDebt==='function'?getHouseDebt():0) + Math.max(0, (typeof getCardDebt==='function'?getCardDebt():0));
+  const offset=(typeof getPortfolioValue==='function'?getPortfolioValue():0) + (computeHealthAuto().liquid||0);
+  // need pieces
+  const famyr=num('ins-famyr'), famyears=num('ins-famyears');
+  const edu=num('ins-edu'), legacy=num('ins-legacy');
+  const finalEl=document.getElementById('ins-final');
+  const finalExp = (finalEl && finalEl.value!=='') ? parseFloat(finalEl.value)||0 : 100000;
+  const existing=num('ins-existing');
+  const need = debt + famyr*famyears + edu + legacy + finalExp;
+  const gap = need - offset - existing;
+  auto.innerHTML=`<div class="holding"><div class="h-name" style="font-size:13px">หนี้คงค้าง (อัตโนมัติ)<div style="font-size:11px;color:var(--txt3);font-weight:400">บ้าน + บัตรเครดิต</div></div><div class="h-val"><div class="h-mkt neg">${fmt(debt)}</div></div></div>
+    <div class="holding"><div class="h-name" style="font-size:13px">สินทรัพย์ที่ครอบครัวใช้ได้ (อัตโนมัติ)<div style="font-size:11px;color:var(--txt3);font-weight:400">พอร์ตลงทุน + สภาพคล่อง</div></div><div class="h-val"><div class="h-mkt pos">${fmt(offset)}</div></div></div>`;
+  const res=document.getElementById('ins-result');
+  if(res){
+    const covered = gap<=0;
+    const col = covered?'var(--income)':'var(--expense)';
+    res.innerHTML=`<div style="border-top:1px solid var(--line,rgba(255,255,255,.08));margin-top:8px;padding-top:10px">
+      <div class="holding"><div class="h-name">ภาระรวมที่ต้องชดเชย (need)</div><div class="h-val"><div class="h-mkt">${fmt(need)}</div></div></div>
+      <div class="holding"><div class="h-name">หัก สินทรัพย์ + ประกันที่มี</div><div class="h-val"><div class="h-mkt">−${fmt(offset+existing)}</div></div></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+        <div style="font-size:14px;font-weight:700">ทุนประกันที่ควรมีเพิ่ม</div>
+        <div style="font-size:24px;font-weight:800;color:${col}">${covered?'0 (มีพอแล้ว ✓)':fmt(gap)}</div>
+      </div>
+      <p class="help-text" style="margin-top:8px">${covered
+        ? 'สินทรัพย์ + ประกันที่มีอยู่ครอบคลุมภาระแล้ว — ยังไม่จำเป็นต้องซื้อประกันชีวิตทุนสูงเพิ่ม (ทบทวนเมื่อภาระ/ครอบครัวเปลี่ยน)'
+        : 'ควรมีทุนประกันชีวิตเพิ่มประมาณนี้ เพื่อให้ครอบครัวปิดหนี้และมีเงินเลี้ยงดูได้หากเกิดเหตุ'}</p>
+    </div>`;
+  }
+}
+
 // Auto-derive the 5 health inputs from real app data (3-month average), so the
 // ratios work WITHOUT manual typing. Manual entries in the fields override these.
 function computeHealthAuto(){
@@ -2513,4 +2583,4 @@ fillCategories();
 document.getElementById('f-date').value=today();
 initPeriodSelectors();
 setType('expense');
-try{ renderDashboard(); renderLoan(); renderHealth(); renderFIRE(); renderDebt(); initDivYear(); }catch(e){console.log(e);}
+try{ loadInsuranceInputs(); renderDashboard(); renderLoan(); renderHealth(); renderFIRE(); renderDebt(); initDivYear(); renderInsurance(); }catch(e){console.log(e);}
